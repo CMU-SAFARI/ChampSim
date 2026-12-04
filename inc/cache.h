@@ -300,6 +300,10 @@ public:
     void impl_replacement_cache_fill(uint32_t triggering_cpu, long set, long way, champsim::address full_addr, champsim::address ip,
                                      champsim::address victim_addr, access_type type) final;
     void impl_replacement_final_stats() final;
+
+    template <typename R>
+    static void dispatch_update_state(R& r, uint32_t triggering_cpu, long set, long way, champsim::address full_addr, champsim::address ip,
+                                      champsim::address victim_addr, access_type type, bool hit);
   };
 
   std::unique_ptr<prefetcher_module_concept> pref_module_pimpl;
@@ -328,7 +332,7 @@ public:
   template <typename... Ps, typename... Rs>
   explicit CACHE(champsim::cache_builder<champsim::cache_builder_module_type_holder<Ps...>, champsim::cache_builder_module_type_holder<Rs...>> b)
       : champsim::operable(b.m_clock_period), upper_levels(b.m_uls), lower_level(b.m_ll), lower_translate(b.m_lt), NAME(b.m_name), NUM_SET(b.get_num_sets()),
-        NUM_WAY(b.get_num_ways()), MSHR_SIZE(b.get_num_mshrs()), PQ_SIZE(b.m_pq_size), HIT_LATENCY(b.get_hit_latency() * b.m_clock_period),
+        NUM_WAY(b.get_num_ways()), MSHR_SIZE(b.get_num_mshrs()), PQ_SIZE(b.get_pq_size()), HIT_LATENCY(b.get_hit_latency() * b.m_clock_period),
         FILL_LATENCY(b.get_fill_latency() * b.m_clock_period), OFFSET_BITS(b.m_offset_bits), MAX_TAG(b.get_tag_bandwidth()), MAX_FILL(b.get_fill_bandwidth()),
         prefetch_as_load(b.m_pref_load), match_offset_bits(b.m_wq_full_addr), virtual_prefetch(b.m_va_pref), pref_activate_mask(b.m_pref_act_mask),
         pref_module_pimpl(std::make_unique<prefetcher_module_model<Ps...>>(this)), repl_module_pimpl(std::make_unique<replacement_module_model<Rs...>>(this))
@@ -346,203 +350,4 @@ void CACHE::prefetcher_module_model<Ps...>::impl_prefetcher_initialize()
 {
   [[maybe_unused]] auto process_one = [&](auto& p) {
     using namespace champsim::modules;
-    if constexpr (prefetcher::has_initialize<decltype(p)>)
-      p.prefetcher_initialize();
-  };
-
-  std::apply([&](auto&... p) { (..., process_one(p)); }, intern_);
-}
-
-template <typename... Ps>
-uint32_t CACHE::prefetcher_module_model<Ps...>::impl_prefetcher_cache_operate(champsim::address addr, champsim::address ip, bool cache_hit,
-                                                                              bool useful_prefetch, access_type type, uint32_t metadata_in)
-{
-  using return_type = uint32_t;
-  [[maybe_unused]] auto process_one = [&](auto& p) {
-    using namespace champsim::modules;
-    /* Strong addresses */
-    if constexpr (prefetcher::has_cache_operate<decltype(p), champsim::address, champsim::address, bool, bool, access_type, uint32_t>)
-      return return_type{p.prefetcher_cache_operate(addr, ip, cache_hit, useful_prefetch, type, metadata_in)};
-
-    /* Strong addresses, raw integer access type */
-    if constexpr (prefetcher::has_cache_operate<decltype(p), champsim::address, champsim::address, bool, bool, std::underlying_type_t<access_type>, uint32_t>)
-      return return_type{p.prefetcher_cache_operate(addr, ip, cache_hit, useful_prefetch, champsim::to_underlying(type), metadata_in)};
-
-    /* Raw integer addresses, no useful_prefetch parameter, raw integer access type */
-    if constexpr (prefetcher::has_cache_operate<decltype(p), uint64_t, uint64_t, bool, std::underlying_type_t<access_type>, uint32_t>)
-      return return_type{p.prefetcher_cache_operate(addr.to<uint64_t>(), ip.to<uint64_t>(), cache_hit, champsim::to_underlying(type), metadata_in)};
-
-    return return_type{};
-  };
-
-  return std::apply([&](auto&... p) { return (return_type{} ^ ... ^ process_one(p)); }, intern_);
-}
-
-template <typename... Ps>
-uint32_t CACHE::prefetcher_module_model<Ps...>::impl_prefetcher_cache_fill(champsim::address addr, long set, long way, bool prefetch,
-                                                                           champsim::address evicted_addr, uint32_t metadata_in)
-{
-  using return_type = uint32_t;
-  [[maybe_unused]] auto process_one = [&](auto& p) {
-    using namespace champsim::modules;
-    if constexpr (prefetcher::has_cache_fill<decltype(p), champsim::address, long, long, bool, champsim::address, uint32_t>)
-      return return_type{p.prefetcher_cache_fill(addr, set, way, prefetch, evicted_addr, metadata_in)};
-    if constexpr (prefetcher::has_cache_fill<decltype(p), uint64_t, long, long, bool, uint64_t, uint32_t>)
-      return return_type{p.prefetcher_cache_fill(addr.to<uint64_t>(), set, way, prefetch, evicted_addr.to<uint64_t>(), metadata_in)};
-    return return_type{};
-  };
-
-  return std::apply([&](auto&... p) { return (return_type{} ^ ... ^ process_one(p)); }, intern_);
-}
-
-template <typename... Ps>
-void CACHE::prefetcher_module_model<Ps...>::impl_prefetcher_cycle_operate()
-{
-  [[maybe_unused]] auto process_one = [&](auto& p) {
-    using namespace champsim::modules;
-    if constexpr (prefetcher::has_cycle_operate<decltype(p)>)
-      p.prefetcher_cycle_operate();
-  };
-
-  std::apply([&](auto&... p) { (..., process_one(p)); }, intern_);
-}
-
-template <typename... Ps>
-void CACHE::prefetcher_module_model<Ps...>::impl_prefetcher_final_stats()
-{
-  [[maybe_unused]] auto process_one = [&](auto& p) {
-    using namespace champsim::modules;
-    if constexpr (prefetcher::has_final_stats<decltype(p)>)
-      p.prefetcher_final_stats();
-  };
-
-  std::apply([&](auto&... p) { (..., process_one(p)); }, intern_);
-}
-
-template <typename... Ps>
-void CACHE::prefetcher_module_model<Ps...>::impl_prefetcher_branch_operate(champsim::address ip, uint8_t branch_type, champsim::address branch_target)
-{
-  [[maybe_unused]] auto process_one = [&](auto& p) {
-    using namespace champsim::modules;
-    if constexpr (prefetcher::has_branch_operate<decltype(p), champsim::address, uint8_t, champsim::address>)
-      p.prefetcher_branch_operate(ip, branch_type, branch_target);
-    if constexpr (prefetcher::has_branch_operate<decltype(p), uint64_t, uint8_t, uint64_t>)
-      p.prefetcher_branch_operate(ip.to<uint64_t>(), branch_type, branch_target.to<uint64_t>());
-  };
-
-  std::apply([&](auto&... p) { (..., process_one(p)); }, intern_);
-}
-
-template <typename... Rs>
-void CACHE::replacement_module_model<Rs...>::impl_initialize_replacement()
-{
-  [[maybe_unused]] auto process_one = [&](auto& r) {
-    using namespace champsim::modules;
-    if constexpr (replacement::has_initialize<decltype(r)>)
-      r.initialize_replacement();
-  };
-
-  std::apply([&](auto&... r) { (..., process_one(r)); }, intern_);
-}
-
-template <typename... Rs>
-long CACHE::replacement_module_model<Rs...>::impl_find_victim(uint32_t triggering_cpu, uint64_t instr_id, long set, const BLOCK* current_set,
-                                                              champsim::address ip, champsim::address full_addr, access_type type)
-{
-  using return_type = long;
-  [[maybe_unused]] auto process_one = [&](auto& r) {
-    using namespace champsim::modules;
-
-    /* Strong addresses */
-    if constexpr (replacement::has_find_victim<decltype(r), uint32_t, uint64_t, long, const BLOCK*, champsim::address, champsim::address, access_type>)
-      return return_type{r.find_victim(triggering_cpu, instr_id, set, current_set, ip, full_addr, type)};
-
-    /* Raw integer addresses */
-    if constexpr (replacement::has_find_victim<decltype(r), uint32_t, uint64_t, long, const BLOCK*, champsim::address, champsim::address,
-                                               std::underlying_type_t<access_type>>)
-      return return_type{r.find_victim(triggering_cpu, instr_id, set, current_set, ip, full_addr, champsim::to_underlying(type))};
-
-    /* Raw integer addresses, raw integer access type */
-    if constexpr (replacement::has_find_victim<decltype(r), uint32_t, uint64_t, long, const BLOCK*, uint64_t, uint64_t, std::underlying_type_t<access_type>>)
-      return return_type{r.find_victim(triggering_cpu, instr_id, set, current_set, ip.to<uint64_t>(), full_addr.to<uint64_t>(), champsim::to_underlying(type))};
-
-    return return_type{};
-  };
-
-  if constexpr (sizeof...(Rs) > 0) {
-    return std::apply([&](auto&... r) { return (..., process_one(r)); }, intern_);
-  }
-  return return_type{};
-}
-
-template <typename... Rs>
-void CACHE::replacement_module_model<Rs...>::impl_update_replacement_state(uint32_t triggering_cpu, long set, long way, champsim::address full_addr,
-                                                                           champsim::address ip, champsim::address victim_addr, access_type type, bool hit)
-{
-  [[maybe_unused]] auto process_one = [&](auto& r) {
-    using namespace champsim::modules;
-
-    if (hit || replacement::has_cache_fill<decltype(r), uint32_t, long, long, champsim::address, champsim::address, champsim::address, access_type>) {
-      auto new_victim_addr = hit ? champsim::address{} : victim_addr;
-
-      /* Strong addresses */
-      if constexpr (replacement::has_update_state<decltype(r), uint32_t, long, long, champsim::address, champsim::address, access_type, bool>)
-        r.update_replacement_state(triggering_cpu, set, way, full_addr, ip, type, hit);
-
-      /* Strong addresses */
-      else if constexpr (replacement::has_update_state<decltype(r), uint32_t, long, long, champsim::address, champsim::address, champsim::address, access_type,
-                                                       bool>)
-        r.update_replacement_state(triggering_cpu, set, way, full_addr, ip, new_victim_addr, type, hit);
-
-      /* Raw integer access type */
-      else if constexpr (replacement::has_update_state<decltype(r), uint32_t, long, long, champsim::address, champsim::address, champsim::address,
-                                                       std::underlying_type_t<access_type>, bool>)
-        r.update_replacement_state(triggering_cpu, set, way, full_addr, ip, new_victim_addr, champsim::to_underlying(type), hit);
-
-      /* Raw integer addresses, raw integer access type */
-      else if constexpr (replacement::has_update_state<decltype(r), uint32_t, long, long, uint64_t, uint64_t, uint64_t, std::underlying_type_t<access_type>,
-                                                       bool>)
-        r.update_replacement_state(triggering_cpu, set, way, full_addr.to<uint64_t>(), ip.to<uint64_t>(), new_victim_addr.to<uint64_t>(),
-                                   champsim::to_underlying(type), hit);
-    }
-  };
-
-  std::apply([&](auto&... r) { (..., process_one(r)); }, intern_);
-}
-
-template <typename... Rs>
-void CACHE::replacement_module_model<Rs...>::impl_replacement_cache_fill(uint32_t triggering_cpu, long set, long way, champsim::address full_addr,
-                                                                         champsim::address ip, champsim::address victim_addr, access_type type)
-{
-  [[maybe_unused]] auto process_one = [&](auto& r) {
-    using namespace champsim::modules;
-
-    /* Strong addresses */
-    if constexpr (replacement::has_cache_fill<decltype(r), uint32_t, long, long, champsim::address, champsim::address, champsim::address, access_type>)
-      r.replacement_cache_fill(triggering_cpu, set, way, full_addr, ip, victim_addr, type);
-
-    else
-      impl_update_replacement_state(triggering_cpu, set, way, full_addr, ip, victim_addr, type, false);
-  };
-
-  std::apply([&](auto&... r) { (..., process_one(r)); }, intern_);
-}
-
-template <typename... Rs>
-void CACHE::replacement_module_model<Rs...>::impl_replacement_final_stats()
-{
-  [[maybe_unused]] auto process_one = [&](auto& r) {
-    using namespace champsim::modules;
-    if constexpr (replacement::has_final_stats<decltype(r)>)
-      r.replacement_final_stats();
-  };
-
-  std::apply([&](auto&... r) { (..., process_one(r)); }, intern_);
-}
-
-#ifdef SET_ASIDE_CHAMPSIM_MODULE
-#undef SET_ASIDE_CHAMPSIM_MODULE
-#define CHAMPSIM_MODULE
-#endif
-
-#endif
+    if constexpr (prefetcher::has_initialize<
